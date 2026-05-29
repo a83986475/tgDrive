@@ -13,7 +13,6 @@
         </div>
       </div>
       <div class="header-actions">
-        <!-- New mobile sidebar toggle -->
         <el-icon class="toggle-mobile-sidebar hidden-sm-and-up" @click="isMobileSidebarOpen = true">
           <Fold />
         </el-icon>
@@ -94,7 +93,6 @@
             <el-icon><Setting /></el-icon>
             <template #title>隐私政策</template>
           </el-menu-item>
-
         </el-menu>
       </el-aside>
 
@@ -157,23 +155,19 @@
       </el-drawer>
 
       <el-main class="main-content">
-        <router-view v-slot="{ Component }">
-          <transition name="fade" mode="out-in">
-            <component :is="Component" />
-          </transition>
-        </router-view>
+        <!-- 删除 transition 包裹，直接渲染，消除页面切换时的 opacity 重绘 -->
+        <router-view />
       </el-main>
     </el-container>
   </el-container>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, shallowRef } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import {
   HomeFilled, Folder, Top, EditPen, Sunny, Moon, Expand, Fold, Download, Monitor, SwitchButton, Service, Connection, Setting, User
 } from '@element-plus/icons-vue'
-import request from '@/utils/request'
 
 type Theme = 'light' | 'dark' | 'auto'
 
@@ -183,10 +177,9 @@ const route = useRoute()
 const activeMenu = computed(() => route.path)
 const isCollapsed = ref(false)
 const theme = ref<Theme>('auto')
-const isMobile = ref(false) // New ref for mobile detection
-const isMobileSidebarOpen = ref(false) // New ref for mobile sidebar drawer
+const isMobile = ref(false)
+const isMobileSidebarOpen = ref(false)
 
-// --- Theme Switching Logic ---
 const themeIcon = computed(() => {
   if (theme.value === 'light') return Sunny
   if (theme.value === 'dark') return Moon
@@ -194,93 +187,64 @@ const themeIcon = computed(() => {
 })
 
 const applyTheme = () => {
-  // 添加主题切换动画类
-  document.body.classList.add('theme-switching')
-
-  // 延迟应用主题以配合动画
-  setTimeout(() => {
-    if (theme.value === 'auto') {
-      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)')
-      document.documentElement.classList.toggle('dark', prefersDark.matches)
-    } else {
-      document.documentElement.classList.toggle('dark', theme.value === 'dark')
-    }
-  }, 80)
-
-  // 移除动画类
-  setTimeout(() => {
-    document.body.classList.remove('theme-switching')
-  }, 600)
+  if (theme.value === 'auto') {
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)')
+    document.documentElement.classList.toggle('dark', prefersDark.matches)
+  } else {
+    document.documentElement.classList.toggle('dark', theme.value === 'dark')
+  }
 }
 
 const handleThemeCommand = (command: Theme) => {
   theme.value = command
   localStorage.setItem('theme', command)
-
-  // 添加触觉反馈（如果支持）
-  if ('vibrate' in navigator) {
-    navigator.vibrate(50)
-  }
-
   applyTheme()
 }
 
 const systemThemeChangeHandler = (e: MediaQueryListEvent) => {
   if (theme.value === 'auto') {
-    // 系统主题变化时也添加动画
-    document.body.classList.add('theme-switching')
-
-    setTimeout(() => {
-      document.documentElement.classList.toggle('dark', e.matches)
-    }, 80)
-
-    setTimeout(() => {
-      document.body.classList.remove('theme-switching')
-    }, 600)
+    document.documentElement.classList.toggle('dark', e.matches)
   }
 }
 
-// --- Responsive Logic ---
+// resize 加防抖，避免频繁触发
+let resizeTimer: ReturnType<typeof setTimeout> | null = null
 const checkMobile = () => {
-  isMobile.value = window.innerWidth < 768 // Define mobile breakpoint
-  if (isMobile.value) {
-    isCollapsed.value = true // Collapse sidebar on mobile
-  } else {
-    // Restore sidebar state on desktop if it was expanded before
-    const savedSidebarState = localStorage.getItem('sidebarState')
-    isCollapsed.value = savedSidebarState === 'collapsed'
-  }
+  if (resizeTimer) clearTimeout(resizeTimer)
+  resizeTimer = setTimeout(() => {
+    isMobile.value = window.innerWidth < 768
+    if (isMobile.value) {
+      isCollapsed.value = true
+    } else {
+      const savedSidebarState = localStorage.getItem('sidebarState')
+      isCollapsed.value = savedSidebarState === 'collapsed'
+    }
+  }, 150)
 }
 
-// --- Component Lifecycle ---
 onMounted(() => {
-  // Initial check for mobile
-  checkMobile()
-  window.addEventListener('resize', checkMobile)
-
-  // Restore sidebar state (only for desktop, mobile state is handled by checkMobile)
+  isMobile.value = window.innerWidth < 768
   if (!isMobile.value) {
     const savedSidebarState = localStorage.getItem('sidebarState')
     isCollapsed.value = savedSidebarState === 'collapsed'
+  } else {
+    isCollapsed.value = true
   }
+  window.addEventListener('resize', checkMobile)
 
-  // Restore theme
   const savedTheme = localStorage.getItem('theme') as Theme | null
   theme.value = savedTheme || 'auto'
   applyTheme()
 
-  // Add listener for system theme changes
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', systemThemeChangeHandler)
 })
 
 onBeforeUnmount(() => {
-  // Clean up listeners
   window.removeEventListener('resize', checkMobile)
+  if (resizeTimer) clearTimeout(resizeTimer)
   window.matchMedia('(prefers-color-scheme: dark)').removeEventListener('change', systemThemeChangeHandler)
 })
 
-
-// --- Other Logic ---
 const toggleSidebar = () => {
   isCollapsed.value = !isCollapsed.value
   localStorage.setItem('sidebarState', isCollapsed.value ? 'collapsed' : 'expanded')
@@ -288,9 +252,9 @@ const toggleSidebar = () => {
 
 const handleUserCommand = (command: string) => {
   if (command === 'logout') {
-    localStorage.removeItem('token');
-    localStorage.removeItem('tokenExpireAt');
-    router.push('/login');
+    localStorage.removeItem('token')
+    localStorage.removeItem('tokenExpireAt')
+    router.push('/login')
   }
 }
 
@@ -300,12 +264,11 @@ const handleSelect = (index: string) => {
 
 const handleSelectAndCloseDrawer = (index: string) => {
   handleSelect(index)
-  isMobileSidebarOpen.value = false // Close drawer after selection
+  isMobileSidebarOpen.value = false
 }
 </script>
 
 <style scoped>
-/* Basic layout structure */
 .app-container {
   height: 100vh;
   width: 100vw;
@@ -320,7 +283,7 @@ const handleSelectAndCloseDrawer = (index: string) => {
   height: 60px;
   border-bottom: 1px solid var(--border-color);
   background-color: var(--container-bg-color);
-  transition: background-color 0.3s, border-color 0.3s;
+  /* 删除 transition，避免主题切换触发全局重绘 */
 }
 
 .header-logo, .header-actions {
@@ -352,8 +315,9 @@ const handleSelectAndCloseDrawer = (index: string) => {
 .sidebar {
   background-color: var(--container-bg-color);
   border-right: 1px solid var(--border-color);
-  transition: width 0.3s, background-color 0.3s, border-color 0.3s;
   overflow: hidden;
+  /* 删除 transition: width，宽度动画触发整个页面 reflow + repaint */
+  will-change: width;
 }
 
 .sidebar-menu {
@@ -368,47 +332,34 @@ const handleSelectAndCloseDrawer = (index: string) => {
   overflow-y: auto;
 }
 
-/* Transitions */
-.fade-enter-active,
-.fade-leave-active {
-  transition: opacity 0.2s ease;
-}
-
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
-}
-
-/* Responsive styles */
-/* Hide mobile elements on desktop */
 .hidden-sm-and-up {
   display: none !important;
 }
 
-@media (max-width: 767px) { /* Mobile breakpoint */
+@media (max-width: 767px) {
   .hidden-xs-only {
     display: none !important;
   }
   .hidden-sm-and-up {
-    display: flex !important; /* Or block, depending on element */
+    display: flex !important;
   }
 
   .header {
-    padding: 0 15px; /* Smaller padding on mobile */
+    padding: 0 15px;
   }
 
   .header-logo .logo-text {
-    display: none; /* Hide logo text on mobile */
+    display: none;
   }
 
   .toggle-mobile-sidebar {
     cursor: pointer;
     font-size: 20px;
-    margin-right: 10px; /* Space between toggle and logo */
+    margin-right: 10px;
   }
 
   .main-content {
-    padding: 10px; /* Smaller padding for main content on mobile */
+    padding: 10px;
   }
 }
 </style>
